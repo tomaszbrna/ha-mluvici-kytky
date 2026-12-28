@@ -1,0 +1,114 @@
+blueprint:
+  name: Kytky hlásí žízeň / Thirsty plants
+  description: >-
+    Když některá kytka vyschne a jsi doma, hlasový asistent za ni poprosí o vodu.
+
+
+    When a plant dries out and you are at home, your voice assistant asks for water on its behalf.
+  domain: automation
+  author: tomaszbrna
+  source_url: https://github.com/tomaszbrna/ha-mluvici-kytky/blob/main/blueprints/automation/tomaszbrna/kytky-zizen.yaml
+  homeassistant:
+    min_version: "2025.6.0"
+  input:
+    cidla:
+      name: Čidla vlhkosti půdy / Soil moisture sensors
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+    hranice:
+      name: Sucho je pod / Dry below
+      default: 40
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    pripomenout:
+      name: Každý den zkontrolovat v / Check every day at
+      default: "18:00:00"
+      selector:
+        time: {}
+    satelit:
+      name: Hlasový asistent / Voice assistant
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: assist_satellite
+    osoba:
+      name: Jen když je doma / Only when at home
+      selector:
+        entity:
+          filter:
+            - domain: person
+    od:
+      name: Mluvit nejdřív v / Speak from
+      default: "09:00:00"
+      selector:
+        time: {}
+    do:
+      name: Mluvit nejpozději v / Speak until
+      default: "21:00:00"
+      selector:
+        time: {}
+    pauza:
+      name: Pak mlčet / Then stay silent for
+      default: 6
+      selector:
+        number:
+          min: 0
+          max: 72
+          unit_of_measurement: h
+    hlasky:
+      name: Hlášky, na každém řádku jedna / Lines, one per row
+      default: |-
+        Tady kytky. Máme žízeň, zalij nás, prosíme.
+        Hej, tady kytky! Vysycháme, hodila by se konvička.
+        Ozývají se pokojovky. Je nám sucho a rády bychom si daly vodu.
+        Kytky hlásí sucho. Doušek vody by nám udělal radost.
+      selector:
+        text:
+          multiline: true
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input cidla
+    below: !input hranice
+    for: "00:10:00"
+  - trigger: time
+    at: !input pripomenout
+
+variables:
+  cidla: !input cidla
+  hranice: !input hranice
+  pauza: !input pauza
+  hlasky: !input hlasky
+
+conditions:
+  - condition: state
+    entity_id: !input osoba
+    state: home
+  - condition: time
+    after: !input od
+    before: !input do
+  - condition: template
+    value_template: >-
+      {{ this.attributes.last_triggered is none
+         or (now() - as_datetime(this.attributes.last_triggered)).total_seconds() >= pauza * 3600 }}
+  - alias: Některá je opravdu suchá
+    condition: template
+    value_template: "{{ cidla | map('states') | select('is_number') | map('float') | select('lt', hranice) | list | count > 0 }}"
+
+actions:
+  - action: assist_satellite.announce
+    continue_on_error: true
+    target:
+      entity_id: !input satelit
+    data:
+      message: "{{ hlasky.split('\\n') | map('trim') | select | list | random }}"

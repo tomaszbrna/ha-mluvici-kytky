@@ -1,0 +1,107 @@
+blueprint:
+  name: Kytky děkují za zalití / Grateful plants
+  description: >-
+    Když po zalití stoupne vlhkost půdy, kytky přes hlasového asistenta poděkují.
+
+
+    When soil moisture rises after watering, the plants say thank you through your voice assistant.
+  domain: automation
+  author: tomaszbrna
+  source_url: https://github.com/tomaszbrna/ha-mluvici-kytky/blob/main/blueprints/automation/tomaszbrna/kytky-podekovani.yaml
+  homeassistant:
+    min_version: "2025.6.0"
+  input:
+    cidla:
+      name: Čidla vlhkosti půdy / Soil moisture sensors
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+    hranice:
+      name: Zalito je nad / Watered above
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    satelit:
+      name: Hlasový asistent / Voice assistant
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: assist_satellite
+    osoba:
+      name: Jen když je doma / Only when at home
+      selector:
+        entity:
+          filter:
+            - domain: person
+    od:
+      name: Mluvit nejdřív v / Speak from
+      default: "08:00:00"
+      selector:
+        time: {}
+    do:
+      name: Mluvit nejpozději v / Speak until
+      default: "22:00:00"
+      selector:
+        time: {}
+    pauza:
+      name: Pak mlčet / Then stay silent for
+      default: 3
+      selector:
+        number:
+          min: 0
+          max: 72
+          unit_of_measurement: h
+    hlasky:
+      name: Hlášky, na každém řádku jedna / Lines, one per row
+      default: |-
+        Ááá, to je blaho! Děkujeme za vodu.
+        Díky, tohle jsme potřebovaly.
+        Už ani kapku, jsme plné jako sudy. Děkujeme.
+        Kořínky jásají! Díky za zalití.
+        Hurá, déšť v bytě! Děkujeme ti.
+        Cítíme se jako po dovolené u moře. Díky.
+      selector:
+        text:
+          multiline: true
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input cidla
+    above: !input hranice
+
+variables:
+  pauza: !input pauza
+  hlasky: !input hlasky
+
+conditions:
+  - alias: Ne po výpadku čidla
+    condition: template
+    value_template: "{{ trigger.from_state is not none and is_number(trigger.from_state.state) }}"
+  - condition: state
+    entity_id: !input osoba
+    state: home
+  - condition: time
+    after: !input od
+    before: !input do
+  - condition: template
+    value_template: >-
+      {{ this.attributes.last_triggered is none
+         or (now() - as_datetime(this.attributes.last_triggered)).total_seconds() >= pauza * 3600 }}
+
+actions:
+  - delay: "00:00:30"
+  - action: assist_satellite.announce
+    continue_on_error: true
+    target:
+      entity_id: !input satelit
+    data:
+      message: "{{ hlasky.split('\\n') | map('trim') | select | list | random }}"

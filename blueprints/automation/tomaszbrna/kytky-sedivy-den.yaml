@@ -1,0 +1,115 @@
+blueprint:
+  name: Šedivý den pro kytky / Grey day for plants
+  description: >-
+    Když je v určenou hodinu zataženo, rozsvítí kytkám světla a kytky to okomentují. Po nastavené době zhasne.
+
+
+    When it is cloudy at the chosen time, it turns on the grow lights and the plants comment on it. Turns them off after the set time.
+  domain: automation
+  author: tomaszbrna
+  source_url: https://github.com/tomaszbrna/ha-mluvici-kytky/blob/main/blueprints/automation/tomaszbrna/kytky-sedivy-den.yaml
+  homeassistant:
+    min_version: "2025.6.0"
+  input:
+    pocasi:
+      name: Počasí / Weather
+      description: Musí umět oblačnost v procentech. / Must report cloud coverage in percent.
+      selector:
+        entity:
+          filter:
+            - domain: weather
+    cas:
+      name: Kdy se podívat na oblohu / When to check the sky
+      default: "14:00:00"
+      selector:
+        time: {}
+    oblacnost:
+      name: Zataženo je nad / Cloudy above
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    svetla:
+      name: Světla pro kytky / Grow lights
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: [light, switch]
+    minuty:
+      name: Jak dlouho svítit / How long to keep them on
+      default: 90
+      selector:
+        number:
+          min: 5
+          max: 600
+          unit_of_measurement: min
+    satelit:
+      name: Hlasový asistent / Voice assistant
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: assist_satellite
+    osoba:
+      name: Jen když je doma / Only when at home
+      selector:
+        entity:
+          filter:
+            - domain: person
+    hlasky:
+      name: Hlášky, na každém řádku jedna / Lines, one per row
+      default: |-
+        Tady kytky. Venku je zataženo, tak si svítíme samy.
+        Sluníčko se schovalo za mraky, zapínáme si vlastní.
+        Venku je šedivo, ale nám to nevadí. Máme svoje světla.
+        Venku jsou mraky, tak jsme si rozsvítily. Fotosyntéza musí jít dál.
+      selector:
+        text:
+          multiline: true
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input cas
+
+variables:
+  pocasi: !input pocasi
+  oblacnost: !input oblacnost
+  svetla: !input svetla
+  hlasky: !input hlasky
+
+conditions:
+  - condition: template
+    value_template: "{{ state_attr(pocasi, 'cloud_coverage') | float(-1) > oblacnost }}"
+
+actions:
+  - variables:
+      zhasnute: "{{ svetla | select('is_state', 'off') | list }}"
+  - alias: Co už svítí, nech být
+    condition: template
+    value_template: "{{ zhasnute | count > 0 }}"
+  - action: homeassistant.turn_on
+    continue_on_error: true
+    target:
+      entity_id: "{{ zhasnute }}"
+  - if:
+      - condition: state
+        entity_id: !input osoba
+        state: home
+    then:
+      - action: assist_satellite.announce
+        continue_on_error: true
+        target:
+          entity_id: !input satelit
+        data:
+          message: "{{ hlasky.split('\\n') | map('trim') | select | list | random }}"
+  - delay:
+      minutes: !input minuty
+  - action: homeassistant.turn_off
+    continue_on_error: true
+    target:
+      entity_id: "{{ zhasnute }}"
